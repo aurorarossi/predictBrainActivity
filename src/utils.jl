@@ -1,15 +1,21 @@
 function Z_score_normalization(x; dims=2)
-    return (x.- mean(x, dims=dims))./ std(x, dims=dims)
+    μ = mean(x, dims=dims)
+    σ = std(x, dims=dims)
+    σ = ifelse.(σ .== 0, one(eltype(σ)), σ)
+    return (x .- μ) ./ σ
 end
 
 function create_features_targets(x; num_timesteps=3)
-    features = []
-    targets = []
-    num_timesteps = 3
-    for i in 1:size(x, 2)-num_timesteps
-        push!(features, reshape(x[:, i:i+num_timesteps-1], (1, 100, num_timesteps)))
-        push!(targets, reshape(x[:, i+1:i+num_timesteps], (1, 100, num_timesteps)))
-    end
+    num_nodes = size(x, 1)
+    num_windows = size(x, 2) - num_timesteps
+    features = [
+        reshape(x[:, i:i+num_timesteps-1], (1, num_nodes, num_timesteps))
+        for i in 1:num_windows
+    ]
+    targets = [
+        reshape(x[:, i+1:i+num_timesteps], (1, num_nodes, num_timesteps))
+        for i in 1:num_windows
+    ]
     return features, targets
 end
 
@@ -20,17 +26,20 @@ function load_graph(filename)
     return g
 end   
 
-function plot_predicted_data(graph, features, targets, sensor, subject)
+forward_model(model, graph, x) = isnothing(graph) ? model(x) : model(graph, x)
+
+function plot_predicted_data(model, graph, features, targets, sensor, subject; stride=3)
     p = plot(xlabel="Time step", ylabel="Normalized brain activity (BOLD)", title="Sensor $(sensor) of subject $(subject)")
     prediction = []
-    grand_truth = []
-    for i in 1:3:length(features)
-        push!(grand_truth, targets[i][1, sensor, :])
-        push!(prediction, model(graph, features[i])[1, sensor, :])
+    ground_truth = []
+    for i in 1:stride:length(features)
+        push!(ground_truth, targets[i][1, sensor, :])
+        push!(prediction, forward_model(model, graph, features[i])[1, sensor, :])
     end
     prediction = reduce(vcat, prediction)
-    grand_truth = reduce(vcat, grand_truth)
-    plot!(p, collect(1:length(features)), grand_truth, color=:blue, label="Ground Truth", lw=2)
-    plot!(p, collect(1:length(features)), prediction, color=:red, label="Prediction", lw=2)
+    ground_truth = reduce(vcat, ground_truth)
+    time = collect(1:length(ground_truth))
+    plot!(p, time, ground_truth, color=:blue, label="Ground Truth", lw=2)
+    plot!(p, time, prediction, color=:red, label="Prediction", lw=2)
     return p
 end
